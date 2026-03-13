@@ -1,0 +1,103 @@
+﻿<Window x:Class="UI_LAB1_2.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:local="clr-namespace:UI_LAB1_2"
+        mc:Ignorable="d"
+        Title="Untitled - Text Editor" Height="650" Width="1000"
+        Background="{x:Static SystemColors.GradientInactiveCaptionBrush}"
+        Closing="Window_Closing"
+        PreviewKeyDown="Window_PreviewKeyDown">
+    <Window.Resources>
+        <Style x:Key="FormatButton" TargetType="Button">
+            <Setter Property="Width" Value="35"/>
+            <Setter Property="Height" Value="35"/>
+            <Setter Property="Margin" Value="14,4,14,4"/>
+            <Setter Property="Background" Value="White"/>
+            <Setter Property="Foreground" Value="SteelBlue"/>
+            <Setter Property="BorderBrush" Value="SteelBlue"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="FontSize" Value="16"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="border"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="border" Property="Opacity" Value="0.85"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="border" Property="Opacity" Value="0.7"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+    <DockPanel>
+        <!-- Menu bar -->
+        <Menu DockPanel.Dock="Top" Background="{x:Static SystemColors.GradientInactiveCaptionBrush}" Padding="4,6,0,6" FontSize="15">
+            <MenuItem Header="File" Padding="4,2">
+                <MenuItem Header="Open"    InputGestureText="Ctrl+O"       Click="OpenMenuItem_Click"/>
+                <MenuItem Header="Save"    InputGestureText="Ctrl+S"       Click="SaveMenuItem_Click"/>
+                <MenuItem Header="Save As" InputGestureText="Ctrl+Shift+S" Click="SaveAsMenuItem_Click"/>
+                <Separator/>
+                <MenuItem Header="Exit"    Click="ExitMenuItem_Click"/>
+            </MenuItem>
+            <MenuItem Header="Edit" Padding="4,2">
+                <MenuItem Header="Paste"            InputGestureText="Ctrl+V"       Click="PasteMenuItem_Click"/>
+                <MenuItem Header="Copy All"         InputGestureText="Ctrl+Shift+C" Click="CopyAllMenuItem_Click"/>
+                <Separator/>
+                <MenuItem Header="Find"             InputGestureText="Ctrl+F"       Click="FindMenuItem_Click"/>
+                <MenuItem Header="Replace"          InputGestureText="Ctrl+H"       Click="ReplaceMenuItem_Click"/>
+                <Separator/>
+                <MenuItem Header="Clear All"        Click="ClearAllMenuItem_Click"/>
+                <MenuItem Header="Clear Formatting" Click="ClearFormattingMenuItem_Click"/>
+            </MenuItem>
+            <MenuItem Header="View" Padding="4,2">
+                <MenuItem Header="Zoom">
+                    <MenuItem Header="In"  InputGestureText="Ctrl++" Click="ZoomInMenuItem_Click"/>
+                    <MenuItem Header="Out" InputGestureText="Ctrl+-" Click="ZoomOutMenuItem_Click"/>
+                </MenuItem>
+                <Separator/>
+                <MenuItem Header="Word Count" InputGestureText="Ctrl+W" Click="WordCountMenuItem_Click"/>
+            </MenuItem>
+        </Menu>
+
+        <!-- Left sidebar with formatting buttons -->
+        <StackPanel DockPanel.Dock="Left" Background="{x:Static SystemColors.GradientInactiveCaptionBrush}" Width="72" VerticalAlignment="Stretch">
+            <Button x:Name="boldButton" Style="{StaticResource FormatButton}" Margin="14,12,14,4"
+                    FontWeight="Bold" Click="BoldButton_Click">B</Button>
+            <Button x:Name="italicButton" Style="{StaticResource FormatButton}" Click="ItalicButton_Click">
+                <TextBlock FontFamily="Courier New" FontStyle="Italic">I</TextBlock>
+            </Button>
+            <Button x:Name="underlineButton" Style="{StaticResource FormatButton}" Click="UnderlineButton_Click">
+                <TextBlock TextDecorations="Underline">U</TextBlock>
+            </Button>
+            <Button x:Name="strikeButton" Style="{StaticResource FormatButton}" Click="StrikeButton_Click">
+                <TextBlock TextDecorations="Strikethrough">S</TextBlock>
+            </Button>
+        </StackPanel>
+
+        <!-- Editor area -->
+        <RichTextBox x:Name="richTextBox"
+                     Margin="0,8,8,8"
+                     Background="White"
+                     BorderThickness="0"
+                     VerticalScrollBarVisibility="Auto"
+                     HorizontalScrollBarVisibility="Auto"
+                     AcceptsReturn="True" AcceptsTab="True"
+                     FontSize="14"
+                     TextChanged="RichTextBox_TextChanged"
+                     SelectionChanged="RichTextBox_SelectionChanged"/>
+    </DockPanel>
+</Window>

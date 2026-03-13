@@ -1,0 +1,589 @@
+﻿using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Documents;
+using System.Windows.Media;
+using Microsoft.Win32;
+
+namespace UI_LAB1_2
+{
+    public partial class MainWindow : Window
+    {
+        private string _currentFilePath = null;
+        private bool _isModified = false;
+        private bool _suppressTextChanged = false;
+
+        public MainWindow()
+        {
+            InitializeComponent();
+            UpdateTitle();
+        }
+
+        // ── Text changed ────────────────────────────────────────────────
+
+        private void RichTextBox_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_suppressTextChanged) return;
+            if (!_isModified)
+            {
+                _isModified = true;
+                UpdateTitle();
+            }
+        }
+
+        // ── File menu ───────────────────────────────────────────────────
+
+        private void OpenMenuItem_Click(object sender, RoutedEventArgs e)
+        {
+            if (!PromptSaveIfNeeded()) return;
+
+            var ofd = new OpenFileDialog
+            {
+                Filter = "Text files (*.txt)|*.txt|Markdown files (*.md)|*.md|All files (*.*)|*.*"
+            };
+            if (ofd.ShowDialog(this) != true) return;
+
+            try
+            {
+                _suppressTextChanged = true;
+                string ext = Path.GetExtension(ofd.FileName).ToLower();
+                if (ext == ".md")
+                {
+                    string mdContent = File.ReadAllText(ofd.FileName, Encoding.UTF8);
+                    LoadMarkdownToDocument(mdContent, richTextBox.Document);
+                }
+                else
+                {
+                    string content = File.ReadAllText(ofd.FileName, Encoding.UTF8);
+                    var range = new TextRange(richTextBox.Document.ContentStart, richTextBox.Document.ContentEnd);
+                    range.Text = content;
+                }
+                _currentFilePath = ofd.FileName;
+                _isModified = false;
+                UpdateTitle();
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "Error opening file: " + ex.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            finally
+            {
+                _suppressTextChanged = false;
+            }
+        }
+
+        private void SaveMenuItem_Click(object sender, RoutedEventArgs e)
+        {
+            if (string.IsNullOrEmpty(_currentFilePath))
+                SaveAsMenuItem_Click(sender, e);
+            else
+                SaveToFile(_currentFilePath);
+        }
+
+        private void SaveAsMenuItem_Click(object sender, RoutedEventArgs e)
+        {
+            var sfd = new SaveFileDialog
+            {
+                Filter = "Text files (*.txt)|*.txt|Markdown files (*.md)|*.md|All files (*.*)|*.*"
+            };
+            if (sfd.ShowDialog(this) == true)
+            {
+                _currentFilePath = sfd.FileName;
+                SaveToFile(_currentFilePath);
+            }
+        }
+
+        private void SaveToFile(string filePath)
+        {
+            try
+            {
+                string ext = Path.GetExtension(filePath).ToLower();
+                if (ext == ".md")
+                {
+                    string md = FlowDocumentToMarkdown(richTextBox.Document);
+                    File.WriteAllText(filePath, md, Encoding.UTF8);
+                }
+                else
+                {
+                    var range = new TextRange(richTextBox.Document.ContentStart, richTextBox.Document.ContentEnd);
+                    File.WriteAllText(filePath, range.Text, Encoding.UTF8);
+                }
+                _isModified = false;
+                UpdateTitle();
+                MessageBox.Show(this, "File saved successfully.", "Success", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "Error saving file: " + ex.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private void ExitMenuItem_Click(object sender, RoutedEventArgs e)
+        {
+            Close();
+        }
+
+        // ── Edit menu ───────────────────────────────────────────────────
+
+        private void PasteMenuItem_Click(object sender, RoutedEventArgs e)
+        {
+            richTextBox.Paste();
+        }
+
+        private void CopyAllMenuItem_Click(object sender, RoutedEventArgs e)
+        {
+            richTextBox.SelectAll();
+            richTextBox.Copy();
+        }
+
+        private void FindMenuItem_Click(object sender, RoutedEventArgs e)
+        {
+            string searchText = PromptForInput("Find", "Enter text to find:");
+            if (string.IsNullOrEmpty(searchText)) return;
+
+            // Clear previous highlights
+            var fullRange = new TextRange(richTextBox.Document.ContentStart, richTextBox.Document.ContentEnd);
+            fullRange.ApplyPropertyValue(TextElement.BackgroundProperty, Brushes.Transparent);
+
+            int count = 0;
+            TextPointer firstPos = null;
+            TextPointer pos = richTextBox.Document.ContentStart;
+
+            while (pos != null)
+            {
+                TextPointer found = FindText(pos, searchText);
+                if (found == null) break;
+
+                TextPointer end = found.GetPositionAtOffset(searchText.Length, LogicalDirection.Forward);
+                var range = new TextRange(found, end);
+                range.ApplyPropertyValue(TextElement.BackgroundProperty, Brushes.Yellow);
+
+                if (firstPos == null) firstPos = found;
+                count++;
+                pos = end;
+            }
+
+            if (count > 0)
+            {
+                richTextBox.Selection.Select(firstPos, firstPos.GetPositionAtOffset(searchText.Length, LogicalDirection.Forward));
+                richTextBox.Focus();
+                MessageBox.Show(this, $"Found {count} occurrence(s).", "Find", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            else
+            {
+                MessageBox.Show(this, "Text not found.", "Find", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+        }
+
+        private void ReplaceMenuItem_Click(object sender, RoutedEventArgs e)
+        {
+            var result = PromptForReplace();
+            if (result == null) return;
+
+            string findText = result.Item1;
+            string replaceText = result.Item2;
+            bool replaceAll = result.Item3;
+
+            if (string.IsNullOrEmpty(findText)) return;
+
+            int count = 0;
+            TextPointer pos = richTextBox.Document.ContentStart;
+
+            while (pos != null)
+            {
+                TextPointer found = FindText(pos, findText);
+                if (found == null) break;
+
+                TextPointer end = found.GetPositionAtOffset(findText.Length, LogicalDirection.Forward);
+                var range = new TextRange(found, end);
+                range.Text = replaceText;
+                count++;
+                pos = range.End;
+
+                if (!replaceAll) break;
+            }
+
+            if (count > 0)
+            {
+                _isModified = true;
+                UpdateTitle();
+                MessageBox.Show(this, $"Replaced {count} occurrence(s).", "Replace", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            else
+            {
+                MessageBox.Show(this, "Text not found.", "Replace", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+        }
+
+        private void ClearAllMenuItem_Click(object sender, RoutedEventArgs e)
+        {
+            if (MessageBox.Show(this, "Clear all text?", "Confirm", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+            {
+                richTextBox.Document.Blocks.Clear();
+                _isModified = true;
+                UpdateTitle();
+            }
+        }
+
+        private void ClearFormattingMenuItem_Click(object sender, RoutedEventArgs e)
+        {
+            TextRange range = richTextBox.Selection.IsEmpty
+                ? new TextRange(richTextBox.Document.ContentStart, richTextBox.Document.ContentEnd)
+                : new TextRange(richTextBox.Selection.Start, richTextBox.Selection.End);
+
+            range.ApplyPropertyValue(TextElement.FontWeightProperty, FontWeights.Normal);
+            range.ApplyPropertyValue(TextElement.FontStyleProperty, FontStyles.Normal);
+            range.ApplyPropertyValue(Inline.TextDecorationsProperty, null);
+        }
+
+        // ── View menu ───────────────────────────────────────────────────
+
+        private void ZoomInMenuItem_Click(object sender, RoutedEventArgs e)
+        {
+            if (richTextBox.FontSize < 72)
+                richTextBox.FontSize += 2;
+        }
+
+        private void ZoomOutMenuItem_Click(object sender, RoutedEventArgs e)
+        {
+            if (richTextBox.FontSize > 6)
+                richTextBox.FontSize -= 2;
+        }
+
+        private void WordCountMenuItem_Click(object sender, RoutedEventArgs e)
+        {
+            var range = new TextRange(richTextBox.Document.ContentStart, richTextBox.Document.ContentEnd);
+            string text = range.Text;
+            int words = string.IsNullOrWhiteSpace(text) ? 0
+                : text.Split(new[] { ' ', '\n', '\r', '\t' }, StringSplitOptions.RemoveEmptyEntries).Length;
+            int chars = text.Length;
+            int lines = text.Split('\n').Length;
+            MessageBox.Show(this, $"Words: {words}\nCharacters: {chars}\nLines: {lines}", "Word Count", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+
+        // ── Formatting buttons ──────────────────────────────────────────
+
+        private void BoldButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (richTextBox.Selection.IsEmpty) return;
+            var current = richTextBox.Selection.GetPropertyValue(TextElement.FontWeightProperty);
+            richTextBox.Selection.ApplyPropertyValue(TextElement.FontWeightProperty,
+                current != DependencyProperty.UnsetValue && (FontWeight)current == FontWeights.Bold
+                    ? FontWeights.Normal : FontWeights.Bold);
+        }
+
+        private void ItalicButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (richTextBox.Selection.IsEmpty) return;
+            var current = richTextBox.Selection.GetPropertyValue(TextElement.FontStyleProperty);
+            richTextBox.Selection.ApplyPropertyValue(TextElement.FontStyleProperty,
+                current != DependencyProperty.UnsetValue && (FontStyle)current == FontStyles.Italic
+                    ? FontStyles.Normal : FontStyles.Italic);
+        }
+
+        private void UnderlineButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (richTextBox.Selection.IsEmpty) return;
+            var current = richTextBox.Selection.GetPropertyValue(Inline.TextDecorationsProperty);
+            richTextBox.Selection.ApplyPropertyValue(Inline.TextDecorationsProperty,
+                current != null && current != DependencyProperty.UnsetValue && current.Equals(TextDecorations.Underline)
+                    ? null : TextDecorations.Underline);
+        }
+
+        private void StrikeButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (richTextBox.Selection.IsEmpty) return;
+            var current = richTextBox.Selection.GetPropertyValue(Inline.TextDecorationsProperty);
+            richTextBox.Selection.ApplyPropertyValue(Inline.TextDecorationsProperty,
+                current != null && current != DependencyProperty.UnsetValue && current.Equals(TextDecorations.Strikethrough)
+                    ? null : TextDecorations.Strikethrough);
+        }
+
+        // ── Window closing ──────────────────────────────────────────────
+
+        private void Window_Closing(object sender, System.ComponentModel.CancelEventArgs e)
+        {
+            if (!PromptSaveIfNeeded())
+                e.Cancel = true;
+        }
+
+        // ── Helpers ─────────────────────────────────────────────────────
+
+        private void UpdateTitle()
+        {
+            string name = string.IsNullOrEmpty(_currentFilePath) ? "Untitled" : Path.GetFileName(_currentFilePath);
+            Title = (_isModified ? "*" : "") + name + " - Text Editor";
+        }
+
+        private bool PromptSaveIfNeeded()
+        {
+            if (!_isModified) return true;
+            var result = MessageBox.Show(this, "You have unsaved changes. Save now?", "Unsaved Changes",
+                MessageBoxButton.YesNoCancel, MessageBoxImage.Warning);
+            if (result == MessageBoxResult.Cancel) return false;
+            if (result == MessageBoxResult.Yes)
+            {
+                if (string.IsNullOrEmpty(_currentFilePath))
+                    SaveAsMenuItem_Click(null, null);
+                else
+                    SaveToFile(_currentFilePath);
+            }
+            return true;
+        }
+
+        // ── Markdown helpers ─────────────────────────────────────────
+
+        private static string FlowDocumentToMarkdown(FlowDocument doc)
+        {
+            var sb = new StringBuilder();
+            bool first = true;
+            foreach (Block block in doc.Blocks)
+            {
+                if (!first) sb.AppendLine();
+                first = false;
+                if (block is Paragraph para)
+                    ConvertInlinesToMarkdown(para.Inlines, sb);
+            }
+            return sb.ToString();
+        }
+
+        private static void ConvertInlinesToMarkdown(InlineCollection inlines, StringBuilder sb)
+        {
+            foreach (Inline inline in inlines)
+                ConvertInlineToMarkdown(inline, sb);
+        }
+
+        private static void ConvertInlineToMarkdown(Inline inline, StringBuilder sb)
+        {
+            if (inline is Run run)
+            {
+                string text = run.Text;
+                bool bold      = run.FontWeight == FontWeights.Bold;
+                bool italic    = run.FontStyle  == FontStyles.Italic;
+                bool underline = HasDecoration(run.TextDecorations, TextDecorationLocation.Underline);
+                bool strike    = HasDecoration(run.TextDecorations, TextDecorationLocation.Strikethrough);
+
+                if (strike)    text = "~~" + text + "~~";
+                if (underline) text = "<u>" + text + "</u>";
+                if (italic)    text = "*" + text + "*";
+                if (bold)      text = "**" + text + "**";
+                sb.Append(text);
+            }
+            else if (inline is Span span)
+            {
+                bool bold      = span.FontWeight == FontWeights.Bold;
+                bool italic    = span.FontStyle  == FontStyles.Italic;
+                bool underline = HasDecoration(span.TextDecorations, TextDecorationLocation.Underline);
+                bool strike    = HasDecoration(span.TextDecorations, TextDecorationLocation.Strikethrough);
+
+                var inner = new StringBuilder();
+                ConvertInlinesToMarkdown(span.Inlines, inner);
+                string text = inner.ToString();
+
+                if (strike)    text = "~~" + text + "~~";
+                if (underline) text = "<u>" + text + "</u>";
+                if (italic)    text = "*" + text + "*";
+                if (bold)      text = "**" + text + "**";
+                sb.Append(text);
+            }
+            else if (inline is LineBreak)
+            {
+                sb.AppendLine();
+            }
+        }
+
+        private static bool HasDecoration(TextDecorationCollection decs, TextDecorationLocation loc)
+        {
+            if (decs == null) return false;
+            foreach (TextDecoration d in decs)
+                if (d.Location == loc) return true;
+            return false;
+        }
+
+        private static void LoadMarkdownToDocument(string markdown, FlowDocument doc)
+        {
+            doc.Blocks.Clear();
+            string[] lines = markdown.Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.None);
+            // Remove trailing empty line produced by FlowDocument's last paragraph newline
+            int count = lines.Length;
+            if (count > 0 && lines[count - 1] == string.Empty) count--;
+
+            for (int i = 0; i < count; i++)
+            {
+                var para = new Paragraph();
+                ParseMarkdownInlines(lines[i], para.Inlines);
+                doc.Blocks.Add(para);
+            }
+        }
+
+        private static void ParseMarkdownInlines(string text, InlineCollection inlines)
+        {
+            int i = 0;
+            var buf = new StringBuilder();
+
+            while (i < text.Length)
+            {
+                // **bold**
+                if (i + 1 < text.Length && text[i] == '*' && text[i + 1] == '*')
+                {
+                    FlushBuffer(buf, inlines);
+                    int end = text.IndexOf("**", i + 2, StringComparison.Ordinal);
+                    if (end >= 0)
+                    {
+                        var bold = new Bold();
+                        ParseMarkdownInlines(text.Substring(i + 2, end - i - 2), bold.Inlines);
+                        inlines.Add(bold);
+                        i = end + 2;
+                    }
+                    else { buf.Append("**"); i += 2; }
+                }
+                // *italic*
+                else if (text[i] == '*')
+                {
+                    FlushBuffer(buf, inlines);
+                    int end = text.IndexOf('*', i + 1);
+                    if (end >= 0)
+                    {
+                        var italic = new Italic();
+                        ParseMarkdownInlines(text.Substring(i + 1, end - i - 1), italic.Inlines);
+                        inlines.Add(italic);
+                        i = end + 1;
+                    }
+                    else { buf.Append('*'); i++; }
+                }
+                // ~~strike~~
+                else if (i + 1 < text.Length && text[i] == '~' && text[i + 1] == '~')
+                {
+                    FlushBuffer(buf, inlines);
+                    int end = text.IndexOf("~~", i + 2, StringComparison.Ordinal);
+                    if (end >= 0)
+                    {
+                        var span = new Span { TextDecorations = TextDecorations.Strikethrough };
+                        ParseMarkdownInlines(text.Substring(i + 2, end - i - 2), span.Inlines);
+                        inlines.Add(span);
+                        i = end + 2;
+                    }
+                    else { buf.Append("~~"); i += 2; }
+                }
+                // <u>underline</u>
+                else if (i + 2 < text.Length && text[i] == '<' && text[i + 1] == 'u' && text[i + 2] == '>')
+                {
+                    FlushBuffer(buf, inlines);
+                    int end = text.IndexOf("</u>", i + 3, StringComparison.Ordinal);
+                    if (end >= 0)
+                    {
+                        var span = new Span { TextDecorations = TextDecorations.Underline };
+                        ParseMarkdownInlines(text.Substring(i + 3, end - i - 3), span.Inlines);
+                        inlines.Add(span);
+                        i = end + 4;
+                    }
+                    else { buf.Append("<u>"); i += 3; }
+                }
+                else
+                {
+                    buf.Append(text[i++]);
+                }
+            }
+            FlushBuffer(buf, inlines);
+        }
+
+        private static void FlushBuffer(StringBuilder buf, InlineCollection inlines)
+        {
+            if (buf.Length > 0)
+            {
+                inlines.Add(new Run(buf.ToString()));
+                buf.Clear();
+            }
+        }
+
+        private TextPointer FindText(TextPointer start, string text)
+        {
+            TextPointer pos = start;
+            while (pos != null)
+            {
+                if (pos.GetPointerContext(LogicalDirection.Forward) == TextPointerContext.Text)
+                {
+                    string run = pos.GetTextInRun(LogicalDirection.Forward);
+                    int idx = run.IndexOf(text, StringComparison.CurrentCulture);
+                    if (idx >= 0)
+                        return pos.GetPositionAtOffset(idx, LogicalDirection.Forward);
+                }
+                pos = pos.GetNextContextPosition(LogicalDirection.Forward);
+            }
+            return null;
+        }
+
+        private string PromptForInput(string title, string prompt)
+        {
+            var win = new Window
+            {
+                Title = title, Width = 350, Height = 160, ResizeMode = ResizeMode.NoResize,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner, Owner = this
+            };
+            var sp = new StackPanel { Margin = new Thickness(16) };
+            sp.Children.Add(new TextBlock { Text = prompt, Margin = new Thickness(0, 0, 0, 6) });
+            var tb = new TextBox();
+            sp.Children.Add(tb);
+            var bp = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 10, 0, 0) };
+            var ok = new Button { Content = "OK", Width = 70, Height = 28, Margin = new Thickness(0, 0, 8, 0), IsDefault = true };
+            var cancel = new Button { Content = "Cancel", Width = 70, Height = 28, IsCancel = true };
+            bp.Children.Add(ok); bp.Children.Add(cancel);
+            sp.Children.Add(bp);
+            win.Content = sp;
+            bool confirmed = false;
+            ok.Click += (s, e) => { confirmed = true; win.Close(); };
+            win.ShowDialog();
+            return confirmed ? tb.Text : null;
+        }
+
+        private Tuple<string, string, bool> PromptForReplace()
+        {
+            var win = new Window
+            {
+                Title = "Replace", Width = 380, Height = 210, ResizeMode = ResizeMode.NoResize,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner, Owner = this
+            };
+            var grid = new Grid { Margin = new Thickness(16) };
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(100) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition());
+
+            var findLbl = new TextBlock { Text = "Find:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 4, 8, 4) };
+            var findTb = new TextBox { Margin = new Thickness(0, 4, 0, 4) };
+            var repLbl = new TextBlock { Text = "Replace with:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 4, 8, 4) };
+            var repTb = new TextBox { Margin = new Thickness(0, 4, 0, 4) };
+            var modeChk = new CheckBox { Content = "Replace all occurrences", IsChecked = true, Margin = new Thickness(0, 8, 0, 8) };
+
+            Grid.SetRow(findLbl, 0); Grid.SetColumn(findLbl, 0);
+            Grid.SetRow(findTb, 0);  Grid.SetColumn(findTb, 1);
+            Grid.SetRow(repLbl, 1);  Grid.SetColumn(repLbl, 0);
+            Grid.SetRow(repTb, 1);   Grid.SetColumn(repTb, 1);
+            Grid.SetRow(modeChk, 2); Grid.SetColumnSpan(modeChk, 2);
+
+            var bp = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+            var ok = new Button { Content = "Replace", Width = 80, Height = 28, Margin = new Thickness(0, 0, 8, 0), IsDefault = true };
+            var cancel = new Button { Content = "Cancel", Width = 80, Height = 28, IsCancel = true };
+            bp.Children.Add(ok); bp.Children.Add(cancel);
+            Grid.SetRow(bp, 3); Grid.SetColumnSpan(bp, 2);
+
+            grid.Children.Add(findLbl); grid.Children.Add(findTb);
+            grid.Children.Add(repLbl);  grid.Children.Add(repTb);
+            grid.Children.Add(modeChk); grid.Children.Add(bp);
+            win.Content = grid;
+
+            bool confirmed = false;
+            ok.Click += (s, e) => { confirmed = true; win.Close(); };
+            win.ShowDialog();
+
+            if (!confirmed) return null;
+            return Tuple.Create(findTb.Text, repTb.Text, modeChk.IsChecked == true);
+        }
+    }
+}

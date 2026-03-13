@@ -1,0 +1,573 @@
+﻿using System;
+using System.IO;
+using System.Text;
+using System.Windows.Forms;
+
+namespace UI_LAB1
+{
+    public partial class Form1 : Form
+    {
+        private string currentFilePath = null;
+        private bool isModified = false;
+
+        public Form1()
+        {
+            InitializeComponent();
+        }
+
+        private void Form1_Load(object sender, EventArgs e)
+        {
+            this.Text = "Text Editor";
+            richTextBox.Clear();
+            richTextBox.Text = "";
+
+            // Wire up menu item click events
+            openToolStripMenuItem.Click += OpenToolStripMenuItem_Click;
+            saveToolStripMenuItem.Click += SaveToolStripMenuItem_Click;
+            saveAsToolStripMenuItem.Click += SaveAsToolStripMenuItem_Click;
+            exitToolStripMenuItem.Click += ExitToolStripMenuItem_Click;
+
+            pasteToolStripMenuItem.Click += PasteToolStripMenuItem_Click;
+            copyAllToolStripMenuItem.Click += CopyAllToolStripMenuItem_Click;
+            findToolStripMenuItem.Click += FindToolStripMenuItem_Click;
+            replaceToolStripMenuItem.Click += ReplaceToolStripMenuItem_Click;
+            clearAllToolStripMenuItem.Click += ClearAllToolStripMenuItem_Click;
+            clearFormattingToolStripMenuItem.Click += ClearFormattingToolStripMenuItem_Click;
+
+            zoom_inToolStripMenuItem.Click += ZoomInToolStripMenuItem_Click;
+            zoom_outToolStripMenuItem.Click += ZoomOutToolStripMenuItem_Click;
+            wordCountToolStripMenuItem.Click += WordCountToolStripMenuItem_Click;
+
+            button_for_Italic.Click += Button_for_Italic_Click;
+            button_for_Underline.Click += Button_for_Underline_Click;
+            button_for_Stikeout.Click += Button_for_Stikeout_Click;
+
+            this.FormClosing += Form1_FormClosing;
+            richTextBox.SelectionChanged += RichTextBox_SelectionChanged;
+
+            button_for_Bold.FlatStyle = FlatStyle.Flat;
+            button_for_Italic.FlatStyle = FlatStyle.Flat;
+            button_for_Underline.FlatStyle = FlatStyle.Flat;
+            button_for_Stikeout.FlatStyle = FlatStyle.Flat;
+
+            // Reset modified flag after initialization
+            isModified = false;
+            UpdateFormattingButtons();
+        }
+
+        private void richTextBox1_TextChanged(object sender, EventArgs e)
+        {
+            if (!isModified)
+            {
+                isModified = true;
+                UpdateTitle();
+            }
+        }
+
+        private void button1_Click(object sender, EventArgs e)
+        {
+            if (richTextBox.SelectionFont != null)
+            {
+                richTextBox.SelectionFont = new Font(richTextBox.SelectionFont, richTextBox.SelectionFont.Style ^ FontStyle.Bold);
+                UpdateFormattingButtons();
+            }
+            richTextBox.Focus();
+        }
+
+        private void bToolStripMenuItem_Click(object sender, EventArgs e)
+        {
+        }
+
+        // File Menu
+        private void OpenToolStripMenuItem_Click(object sender, EventArgs e)
+        {
+            if (!PromptSaveIfNeeded()) return;
+
+            using (OpenFileDialog ofd = new OpenFileDialog())
+            {
+                ofd.Filter = "Text files (*.txt)|*.txt|Markdown files (*.md)|*.md|Rich Text files (*.rtf)|*.rtf|All files (*.*)|*.*";
+                if (ofd.ShowDialog(this) == DialogResult.OK)
+                {
+                    try
+                    {
+                        string extension = Path.GetExtension(ofd.FileName).ToLower();
+                        richTextBox.Clear();
+
+                        if (extension == ".rtf")
+                        {
+                            string rtfContent = File.ReadAllText(ofd.FileName, Encoding.ASCII);
+                            richTextBox.Rtf = rtfContent;
+                        }
+                        else if (extension == ".md")
+                        {
+                            string raw = File.ReadAllText(ofd.FileName, Encoding.ASCII);
+                            try
+                            {
+                                richTextBox.Rtf = raw;
+                            }
+                            catch
+                            {
+                                richTextBox.Clear();
+                                richTextBox.Text = File.ReadAllText(ofd.FileName, Encoding.UTF8);
+                            }
+                        }
+                        else // .txt and others — plain text
+                        {
+                            string content = File.ReadAllText(ofd.FileName, Encoding.UTF8);
+                            richTextBox.Text = content;
+                        }
+
+                        currentFilePath = ofd.FileName;
+                        isModified = false;
+                        UpdateTitle();
+                    }
+                    catch (Exception ex)
+                    {
+                        MessageBox.Show(this, "Error opening file: " + ex.Message, "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    }
+                }
+            }
+        }
+
+        private void SaveToolStripMenuItem_Click(object sender, EventArgs e)
+        {
+            if (string.IsNullOrEmpty(currentFilePath))
+            {
+                SaveAsToolStripMenuItem_Click(sender, e);
+            }
+            else
+            {
+                SaveToFile(currentFilePath);
+            }
+        }
+
+        private void SaveAsToolStripMenuItem_Click(object sender, EventArgs e)
+        {
+            using (SaveFileDialog sfd = new SaveFileDialog())
+            {
+                sfd.Filter = "Text files (*.txt)|*.txt|Markdown files (*.md)|*.md|Rich Text files (*.rtf)|*.rtf|All files (*.*)|*.*";
+                if (sfd.ShowDialog(this) == DialogResult.OK)
+                {
+                    currentFilePath = sfd.FileName;
+                    SaveToFile(currentFilePath);
+                }
+            }
+        }
+
+        private void SaveToFile(string filePath)
+        {
+            try
+            {
+                ClearSearchHighlights();
+
+                string extension = Path.GetExtension(filePath).ToLower();
+
+                if (extension == ".rtf")
+                {
+                    File.WriteAllText(filePath, richTextBox.Rtf, Encoding.ASCII);
+                }
+                else // .txt, .md and others — plain text
+                {
+                    File.WriteAllText(filePath, richTextBox.Text, Encoding.UTF8);
+                }
+
+                isModified = false;
+                UpdateTitle();
+                MessageBox.Show(this, "File saved successfully.", "Success", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "Error saving file: " + ex.Message, "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        private void ExitToolStripMenuItem_Click(object sender, EventArgs e)
+        {
+            this.Close();
+        }
+
+        // Edit Menu
+        private void PasteToolStripMenuItem_Click(object sender, EventArgs e)
+        {
+            if (Clipboard.ContainsText())
+            {
+                richTextBox.Paste();
+            }
+        }
+
+        private void CopyAllToolStripMenuItem_Click(object sender, EventArgs e)
+        {
+            richTextBox.SelectAll();
+            richTextBox.Copy();
+        }
+
+        private void FindToolStripMenuItem_Click(object sender, EventArgs e)
+        {
+            string searchText = PromptForInput("Find", "Enter text to find:");
+            if (!string.IsNullOrEmpty(searchText))
+            {
+                // Clear previous highlights
+                richTextBox.SelectAll();
+                richTextBox.SelectionBackColor = richTextBox.BackColor;
+                richTextBox.Select(0, 0);
+
+                int count = 0;
+                int startIndex = 0;
+                int firstIndex = -1;
+
+                // Find and highlight all occurrences
+                while (startIndex < richTextBox.Text.Length)
+                {
+                    int index = richTextBox.Text.IndexOf(searchText, startIndex, StringComparison.CurrentCulture);
+                    if (index != -1)
+                    {
+                        if (firstIndex == -1) firstIndex = index;
+                        richTextBox.Select(index, searchText.Length);
+                        richTextBox.SelectionBackColor = System.Drawing.Color.FromArgb(255, 255, 180);
+                        startIndex = index + searchText.Length;
+                        count++;
+                    }
+                    else
+                    {
+                        break;
+                    }
+                }
+
+                if (count > 0)
+                {
+                    richTextBox.Select(firstIndex, searchText.Length);
+                    richTextBox.Focus();
+                    MessageBox.Show(this, $"Found {count} occurrence(s).", "Find", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+                else
+                {
+                    MessageBox.Show(this, "Text not found.", "Find", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+            }
+        }
+
+        private void ReplaceToolStripMenuItem_Click(object sender, EventArgs e)
+        {
+            var result = PromptForReplace();
+            if (result.Item1 != null && result.Item2 != null && result.Item3 != null)
+            {
+                string findText = result.Item1;
+                string replaceText = result.Item2;
+                string replaceMode = result.Item3;
+
+                if (replaceMode == "First occurrence")
+                {
+                    int index = richTextBox.Text.IndexOf(findText);
+                    if (index != -1)
+                    {
+                        richTextBox.Select(index, findText.Length);
+                        richTextBox.SelectedText = replaceText;
+                        isModified = true;
+                        UpdateTitle();
+                        MessageBox.Show(this, "Replaced first occurrence.", "Replace", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    }
+                    else
+                    {
+                        MessageBox.Show(this, "Text not found.", "Replace", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    }
+                }
+                else // "All occurrences"
+                {
+                    int count = 0;
+                    int startIndex = 0;
+                    string text = richTextBox.Text;
+
+                    while (startIndex < text.Length)
+                    {
+                        int index = text.IndexOf(findText, startIndex, StringComparison.CurrentCulture);
+                        if (index != -1)
+                        {
+                            count++;
+                            startIndex = index + findText.Length;
+                        }
+                        else
+                        {
+                            break;
+                        }
+                    }
+
+                    if (count > 0)
+                    {
+                        richTextBox.Text = richTextBox.Text.Replace(findText, replaceText);
+                        isModified = true;
+                        UpdateTitle();
+                        MessageBox.Show(this, $"Replaced {count} occurrence(s).", "Replace", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    }
+                    else
+                    {
+                        MessageBox.Show(this, "Text not found.", "Replace", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    }
+                }
+            }
+        }
+
+        private void ClearAllToolStripMenuItem_Click(object sender, EventArgs e)
+        {
+            if (MessageBox.Show(this, "Clear all text?", "Confirm", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+            {
+                richTextBox.Clear();
+                isModified = true;
+                UpdateTitle();
+            }
+        }
+
+        private void ClearFormattingToolStripMenuItem_Click(object sender, EventArgs e)
+        {
+            if (richTextBox.SelectionLength > 0)
+            {
+                // Скидаємо тільки стилі, залишаємо шрифт та колір
+                richTextBox.SelectionFont = new Font(richTextBox.SelectionFont.FontFamily, richTextBox.SelectionFont.Size, FontStyle.Regular);
+            }
+            else
+            {
+                richTextBox.SelectAll();
+                richTextBox.SelectionFont = new Font(richTextBox.SelectionFont.FontFamily, richTextBox.SelectionFont.Size, FontStyle.Regular);
+                richTextBox.DeselectAll();
+            }
+            isModified = true;
+            UpdateTitle();
+        }
+
+        // View Menu
+        private void ZoomInToolStripMenuItem_Click(object sender, EventArgs e)
+        {
+            if (richTextBox.ZoomFactor < 5.0f) // Maximum 500%
+            {
+                richTextBox.ZoomFactor += 0.1f; // Increase by 10%
+            }
+        }
+
+        private void ZoomOutToolStripMenuItem_Click(object sender, EventArgs e)
+        {
+            if (richTextBox.ZoomFactor > 0.2f) // Minimum 20%
+            {
+                richTextBox.ZoomFactor -= 0.1f; // Decrease by 10%
+            }
+        }
+
+        private void WordCountToolStripMenuItem_Click(object sender, EventArgs e)
+        {
+            string text = richTextBox.Text;
+            int wordCount = text.Split(new[] { ' ', '\n', '\r', '\t' }, StringSplitOptions.RemoveEmptyEntries).Length;
+            int charCount = text.Length;
+            int lineCount = richTextBox.Lines.Length;
+
+            MessageBox.Show(this, $"Words: {wordCount}\nCharacters: {charCount}\nLines: {lineCount}", "Word Count", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
+        // Formatting Buttons
+        private void Button_for_Italic_Click(object sender, EventArgs e)
+        {
+            if (richTextBox.SelectionFont != null)
+            {
+                richTextBox.SelectionFont = new Font(richTextBox.SelectionFont, richTextBox.SelectionFont.Style ^ FontStyle.Italic);
+                UpdateFormattingButtons();
+            }
+            richTextBox.Focus();
+        }
+
+        private void Button_for_Underline_Click(object sender, EventArgs e)
+        {
+            if (richTextBox.SelectionFont != null)
+            {
+                richTextBox.SelectionFont = new Font(richTextBox.SelectionFont, richTextBox.SelectionFont.Style ^ FontStyle.Underline);
+                UpdateFormattingButtons();
+            }
+            richTextBox.Focus();
+        }
+
+        private void Button_for_Stikeout_Click(object sender, EventArgs e)
+        {
+            if (richTextBox.SelectionFont != null)
+            {
+                richTextBox.SelectionFont = new Font(richTextBox.SelectionFont, richTextBox.SelectionFont.Style ^ FontStyle.Strikeout);
+                UpdateFormattingButtons();
+            }
+            richTextBox.Focus();
+        }
+
+        // Helper Methods
+        private void UpdateTitle()
+        {
+            var fileName = string.IsNullOrEmpty(currentFilePath) ? "Untitled" : Path.GetFileName(currentFilePath);
+            this.Text = (isModified ? "*" : "") + fileName + " - Text Editor";
+        }
+
+        private bool PromptSaveIfNeeded()
+        {
+            if (!isModified) return true;
+
+            var result = MessageBox.Show(this, "You have unsaved changes. Save now?", "Unsaved Changes", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Warning);
+            if (result == DialogResult.Cancel) return false;
+            if (result == DialogResult.Yes)
+            {
+                if (string.IsNullOrEmpty(currentFilePath))
+                {
+                    SaveAsToolStripMenuItem_Click(null, null);
+                }
+                else
+                {
+                    SaveToFile(currentFilePath);
+                }
+            }
+            return true;
+        }
+
+        private void Form1_FormClosing(object sender, FormClosingEventArgs e)
+        {
+            if (!PromptSaveIfNeeded())
+            {
+                e.Cancel = true;
+            }
+        }
+
+        private string PromptForInput(string title, string prompt)
+        {
+            Form promptForm = new Form()
+            {
+                Text = title,
+                Width = 350,
+                Height = 200,
+                StartPosition = FormStartPosition.CenterParent,
+                FormBorderStyle = FormBorderStyle.FixedDialog,
+                MaximizeBox = false,
+                MinimizeBox = false
+            };
+
+            Label label = new Label() { Left = 20, Top = 20, Text = prompt, AutoSize = true };
+            TextBox textBox = new TextBox() { Left = 20, Top = 50, Width = 290 };
+            Button okButton = new Button() { Text = "OK", Left = 130, Width = 80, Height = 30, Top = 80, DialogResult = DialogResult.OK };
+            Button cancelButton = new Button() { Text = "Cancel", Left = 220, Width = 80, Height = 30, Top = 80, DialogResult = DialogResult.Cancel };
+
+            promptForm.Controls.Add(label);
+            promptForm.Controls.Add(textBox);
+            promptForm.Controls.Add(okButton);
+            promptForm.Controls.Add(cancelButton);
+            promptForm.AcceptButton = okButton;
+            promptForm.CancelButton = cancelButton;
+
+            return promptForm.ShowDialog(this) == DialogResult.OK ? textBox.Text : null;
+        }
+
+        private Tuple<string, string, string> PromptForReplace()
+        {
+            Form promptForm = new Form()
+            {
+                Text = "Replace",
+                Width = 400,
+                Height = 240,
+                StartPosition = FormStartPosition.CenterParent,
+                FormBorderStyle = FormBorderStyle.FixedDialog,
+                MaximizeBox = false,
+                MinimizeBox = false
+            };
+
+            Label findLabel = new Label() { Left = 20, Top = 20, Text = "Find:", Width = 80 };
+            TextBox findTextBox = new TextBox() { Left = 110, Top = 17, Width = 250 };
+
+            Label replaceLabel = new Label() { Left = 20, Top = 60, Text = "Replace with:", Width = 80 };
+            TextBox replaceTextBox = new TextBox() { Left = 110, Top = 57, Width = 250 };
+
+            Label modeLabel = new Label() { Left = 20, Top = 100, Text = "Replace:", Width = 80 };
+            ComboBox modeComboBox = new ComboBox()
+            {
+                Left = 110,
+                Top = 97,
+                Width = 250,
+                DropDownStyle = ComboBoxStyle.DropDownList
+            };
+            modeComboBox.Items.Add("First occurrence");
+            modeComboBox.Items.Add("All occurrences");
+            modeComboBox.SelectedIndex = 1; // Default to "All occurrences"
+
+            Button okButton = new Button() { Text = "Replace", Left = 190, Width = 80, Height = 32, Top = 145, DialogResult = DialogResult.OK };
+            Button cancelButton = new Button() { Text = "Cancel", Left = 280, Width = 80, Height = 32, Top = 145, DialogResult = DialogResult.Cancel };
+
+            promptForm.Controls.Add(findLabel);
+            promptForm.Controls.Add(findTextBox);
+            promptForm.Controls.Add(replaceLabel);
+            promptForm.Controls.Add(replaceTextBox);
+            promptForm.Controls.Add(modeLabel);
+            promptForm.Controls.Add(modeComboBox);
+            promptForm.Controls.Add(okButton);
+            promptForm.Controls.Add(cancelButton);
+            promptForm.AcceptButton = okButton;
+            promptForm.CancelButton = cancelButton;
+
+            if (promptForm.ShowDialog(this) == DialogResult.OK)
+            {
+                return new Tuple<string, string, string>(findTextBox.Text, replaceTextBox.Text, modeComboBox.SelectedItem?.ToString());
+            }
+            return new Tuple<string, string, string>(null, null, null);
+        }
+
+        private void ClearSearchHighlights()
+        {
+            int selStart = richTextBox.SelectionStart;
+            int selLength = richTextBox.SelectionLength;
+            richTextBox.SelectAll();
+            richTextBox.SelectionBackColor = richTextBox.BackColor;
+            richTextBox.Select(selStart, selLength);
+        }
+
+        private void RichTextBox_SelectionChanged(object sender, EventArgs e)
+        {
+            UpdateFormattingButtons();
+        }
+
+        private void UpdateFormattingButtons()
+        {
+            var font = richTextBox.SelectionFont;
+            if (font != null)
+            {
+                SetButtonState(button_for_Bold, font.Bold);
+                SetButtonState(button_for_Italic, font.Italic);
+                SetButtonState(button_for_Underline, font.Underline);
+                SetButtonState(button_for_Stikeout, font.Strikeout);
+            }
+            else
+            {
+                SetButtonState(button_for_Bold, false);
+                SetButtonState(button_for_Italic, false);
+                SetButtonState(button_for_Underline, false);
+                SetButtonState(button_for_Stikeout, false);
+            }
+        }
+
+        private void SetButtonState(Button button, bool active)
+        {
+            button.BackColor = active ? System.Drawing.Color.LightSteelBlue : System.Drawing.Color.White;
+            button.ForeColor = active ? System.Drawing.Color.White : System.Drawing.Color.SteelBlue;
+        }
+
+        private void menuStrip2_ItemClicked(object sender, ToolStripItemClickedEventArgs e)
+        {
+
+        }
+
+        private void toolStripContainer1_ContentPanel_Load(object sender, EventArgs e)
+        {
+
+        }
+
+        private void button_for_Stikeout_Click_1(object sender, EventArgs e)
+        {
+
+        }
+
+        private void button_for_Italic_Click_1(object sender, EventArgs e)
+        {
+
+        }
+
+        private void toolStripContainer2_ContentPanel_Load(object sender, EventArgs e)
+        {
+
+        }
+    }
+}
